@@ -579,6 +579,24 @@ typedef struct {
 #undef MAX_NUM_32X32_TXBS
 #undef MAX_NUM_64X64_TXBS
 
+/*! \brief Palette CDFs kept by the mode rate fill. */
+typedef struct {
+  //! palette_y_size_cdf
+  aom_cdf_prob y_size[PALATTE_BSIZE_CTXS][CDF_SIZE(PALETTE_SIZES)];
+  //! palette_uv_size_cdf
+  aom_cdf_prob uv_size[PALATTE_BSIZE_CTXS][CDF_SIZE(PALETTE_SIZES)];
+  //! palette_y_color_index_cdf
+  aom_cdf_prob y_color[PALETTE_SIZES][PALETTE_COLOR_INDEX_CONTEXTS]
+                      [CDF_SIZE(PALETTE_COLORS)];
+  //! palette_uv_color_index_cdf
+  aom_cdf_prob uv_color[PALETTE_SIZES][PALETTE_COLOR_INDEX_CONTEXTS]
+                       [CDF_SIZE(PALETTE_COLORS)];
+  //! palette_y_mode_cdf
+  aom_cdf_prob y_mode[PALATTE_BSIZE_CTXS][PALETTE_Y_MODE_CONTEXTS][CDF_SIZE(2)];
+  //! palette_uv_mode_cdf
+  aom_cdf_prob uv_mode[PALETTE_UV_MODE_CONTEXTS][CDF_SIZE(2)];
+} PaletteCdfs;
+
 /*! \brief Holds the entropy costs for various modes sent to the bitstream.
  *
  * \attention This does not include the costs for mv and transformed
@@ -764,6 +782,13 @@ typedef struct {
   uint8_t intra_only_skipped_inter_costs;
   //! Whether intra-only mode rate fill also deferred inter_tx_type_costs.
   uint8_t intra_only_skipped_inter_tx_type;
+
+  //! Palette CDFs of the last mode rate fill. The palette costs are only read
+  //! when screen content tools are allowed, so a fill without them keeps these
+  //! and the costs are filled from them once a frame allows the tools.
+  PaletteCdfs palette_cdfs;
+  //! Whether the palette costs still have to be filled from palette_cdfs.
+  uint8_t palette_costs_pending;
 } ModeCosts;
 
 /*! \brief Holds mv costs for encoding and motion search.
