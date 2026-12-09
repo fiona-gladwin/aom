@@ -112,6 +112,36 @@ static void fill_deferred_inter_mode_rates(ModeCosts *mode_costs,
                                    SEG_TEMPORAL_PRED_CTXS);
 }
 
+// Fills the palette costs from the CDFs kept by the last mode rate fill.
+static void fill_palette_costs(ModeCosts *mode_costs) {
+  const PaletteCdfs *const pc = &mode_costs->palette_cdfs;
+  av1_cost_tokens_from_cdf_batch(
+      mode_costs->palette_y_size_cost[0], PALETTE_SIZES, pc->y_size[0],
+      CDF_SIZE(PALETTE_SIZES), PALETTE_SIZES, PALATTE_BSIZE_CTXS);
+  av1_cost_tokens_from_cdf_batch(
+      mode_costs->palette_uv_size_cost[0], PALETTE_SIZES, pc->uv_size[0],
+      CDF_SIZE(PALETTE_SIZES), PALETTE_SIZES, PALATTE_BSIZE_CTXS);
+  av1_cost_tokens_from_cdf_2_batch(
+      mode_costs->palette_y_mode_cost[0][0], 2, pc->y_mode[0][0], CDF_SIZE(2),
+      PALATTE_BSIZE_CTXS * PALETTE_Y_MODE_CONTEXTS);
+  av1_cost_tokens_from_cdf_2_batch(mode_costs->palette_uv_mode_cost[0], 2,
+                                   pc->uv_mode[0], CDF_SIZE(2),
+                                   PALETTE_UV_MODE_CONTEXTS);
+
+  for (int i = 0; i < PALETTE_SIZES; ++i) {
+    const int nsyms = i + PALETTE_MIN_SIZE;
+    av1_cost_tokens_from_cdf_batch(mode_costs->palette_y_color_cost[i][0],
+                                   PALETTE_COLORS, pc->y_color[i][0],
+                                   CDF_SIZE(PALETTE_COLORS), nsyms,
+                                   PALETTE_COLOR_INDEX_CONTEXTS);
+    av1_cost_tokens_from_cdf_batch(mode_costs->palette_uv_color_cost[i][0],
+                                   PALETTE_COLORS, pc->uv_color[i][0],
+                                   CDF_SIZE(PALETTE_COLORS), nsyms,
+                                   PALETTE_COLOR_INDEX_CONTEXTS);
+  }
+  mode_costs->palette_costs_pending = 0;
+}
+
 void av1_fill_mode_rates(AV1_COMMON *const cm, ModeCosts *mode_costs,
                          FRAME_CONTEXT *fc) {
   int i;
@@ -181,32 +211,19 @@ void av1_fill_mode_rates(AV1_COMMON *const cm, ModeCosts *mode_costs,
                                      CDF_SIZE(2), BLOCK_32X8 - BLOCK_4X16 + 1);
   }
 
-  av1_cost_tokens_from_cdf_batch(mode_costs->palette_y_size_cost[0],
-                                 PALETTE_SIZES, fc->palette_y_size_cdf[0],
-                                 CDF_SIZE(PALETTE_SIZES), PALETTE_SIZES,
-                                 PALATTE_BSIZE_CTXS);
-  av1_cost_tokens_from_cdf_batch(mode_costs->palette_uv_size_cost[0],
-                                 PALETTE_SIZES, fc->palette_uv_size_cdf[0],
-                                 CDF_SIZE(PALETTE_SIZES), PALETTE_SIZES,
-                                 PALATTE_BSIZE_CTXS);
-  av1_cost_tokens_from_cdf_2_batch(
-      mode_costs->palette_y_mode_cost[0][0], 2, fc->palette_y_mode_cdf[0][0],
-      CDF_SIZE(2), PALATTE_BSIZE_CTXS * PALETTE_Y_MODE_CONTEXTS);
-  av1_cost_tokens_from_cdf_2_batch(mode_costs->palette_uv_mode_cost[0], 2,
-                                   fc->palette_uv_mode_cdf[0], CDF_SIZE(2),
-                                   PALETTE_UV_MODE_CONTEXTS);
-
-  for (i = 0; i < PALETTE_SIZES; ++i) {
-    const int nsyms = i + PALETTE_MIN_SIZE;
-    av1_cost_tokens_from_cdf_batch(
-        mode_costs->palette_y_color_cost[i][0], PALETTE_COLORS,
-        fc->palette_y_color_index_cdf[i][0], CDF_SIZE(PALETTE_COLORS), nsyms,
-        PALETTE_COLOR_INDEX_CONTEXTS);
-    av1_cost_tokens_from_cdf_batch(
-        mode_costs->palette_uv_color_cost[i][0], PALETTE_COLORS,
-        fc->palette_uv_color_index_cdf[i][0], CDF_SIZE(PALETTE_COLORS), nsyms,
-        PALETTE_COLOR_INDEX_CONTEXTS);
-  }
+  // The palette costs are only read when screen content tools are allowed.
+  // Keep the CDFs so the costs can be filled when a frame allows them.
+  PaletteCdfs *const pc = &mode_costs->palette_cdfs;
+  memcpy(pc->y_size, fc->palette_y_size_cdf, sizeof(pc->y_size));
+  memcpy(pc->uv_size, fc->palette_uv_size_cdf, sizeof(pc->uv_size));
+  memcpy(pc->y_color, fc->palette_y_color_index_cdf, sizeof(pc->y_color));
+  memcpy(pc->uv_color, fc->palette_uv_color_index_cdf, sizeof(pc->uv_color));
+  memcpy(pc->y_mode, fc->palette_y_mode_cdf, sizeof(pc->y_mode));
+  memcpy(pc->uv_mode, fc->palette_uv_mode_cdf, sizeof(pc->uv_mode));
+  if (cm->features.allow_screen_content_tools)
+    fill_palette_costs(mode_costs);
+  else
+    mode_costs->palette_costs_pending = 1;
 
   int sign_cost[CFL_JOINT_SIGNS];
   av1_cost_tokens_from_cdf_batch(sign_cost, CFL_JOINT_SIGNS, fc->cfl_sign_cdf,
@@ -916,6 +933,10 @@ void av1_initialize_rd_consts(AV1_COMP *cpi) {
     fill_deferred_inter_mode_rates(
         &x->mode_costs, default_fc,
         x->mode_costs.intra_only_skipped_inter_tx_type);
+  }
+  if (cm->features.allow_screen_content_tools &&
+      x->mode_costs.palette_costs_pending) {
+    fill_palette_costs(&x->mode_costs);
   }
 
   // Frame level dv cost update
