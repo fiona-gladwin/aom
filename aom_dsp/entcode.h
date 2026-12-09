@@ -14,6 +14,7 @@
 
 #include <limits.h>
 #include <stddef.h>
+#include <stdint.h>
 #include "aom_dsp/odintrin.h"
 #include "aom_dsp/prob.h"
 
@@ -22,7 +23,11 @@
 
 /*OPT: od_ec_window must be at least 32 bits, but if you have fast arithmetic
    on a larger type, you can speed up the decoder by using it here.*/
+#if SIZE_MAX > 0xFFFFFFFFu
+typedef uint64_t od_ec_window;
+#else
 typedef uint32_t od_ec_window;
+#endif
 
 /*The size in bits of od_ec_window.*/
 #define OD_EC_WINDOW_SIZE ((int)sizeof(od_ec_window) * CHAR_BIT)
