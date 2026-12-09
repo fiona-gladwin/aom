@@ -86,6 +86,20 @@ static void od_ec_dec_refill(od_ec_dec *dec) {
   bptr = dec->bptr;
   end = dec->end;
   s = OD_EC_WINDOW_SIZE - 9 - (cnt + 15);
+  if (s >= 0 && end - bptr >= (ptrdiff_t)sizeof(od_ec_window)) {
+    /*Insert all (s >> 3) + 1 bytes the loop below would insert with a single
+       big-endian word load.*/
+    const int k = (s >> 3) + 1;
+    od_ec_window w = 0;
+    for (int i = 0; i < (int)sizeof(od_ec_window); i++) {
+      w = (w << 8) | bptr[i];
+    }
+    assert(s <= OD_EC_WINDOW_SIZE - 8);
+    dif ^= (w >> (OD_EC_WINDOW_SIZE - 8 * k)) << (s & 7);
+    cnt += 8 * k;
+    bptr += k;
+    s = -1;
+  }
   for (; s >= 0 && bptr < end; s -= 8, bptr++) {
     /*Each time a byte is inserted into the window (dif), bptr advances and cnt
        is incremented by 8, so the total number of consumed bits (the return
